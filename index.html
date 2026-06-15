@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>가계부</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: #f0f2f5;
+      color: #333;
+      min-height: 100vh;
+      padding: 24px 16px;
+    }
+
+    h1 {
+      text-align: center;
+      font-size: 1.8rem;
+      margin-bottom: 24px;
+      color: #2d2d2d;
+    }
+
+    .container {
+      max-width: 600px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* 잔액 카드 */
+    .balance-card {
+      background: #4f6ef7;
+      color: white;
+      border-radius: 16px;
+      padding: 28px 24px;
+      text-align: center;
+      box-shadow: 0 4px 16px rgba(79,110,247,0.3);
+    }
+
+    .balance-card .label { font-size: 0.9rem; opacity: 0.85; margin-bottom: 8px; }
+    .balance-card .amount { font-size: 2.4rem; font-weight: 700; letter-spacing: -1px; }
+
+    .summary {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    .summary-item {
+      background: rgba(255,255,255,0.15);
+      border-radius: 10px;
+      padding: 12px;
+    }
+
+    .summary-item .s-label { font-size: 0.78rem; opacity: 0.8; }
+    .summary-item .s-amount { font-size: 1.1rem; font-weight: 600; margin-top: 4px; }
+
+    /* 차트 카드 */
+    .chart-card {
+      background: white;
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.07);
+    }
+
+    .chart-tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+
+    .chart-tab {
+      flex: 1;
+      padding: 8px;
+      border: 1.5px solid #e0e0e0;
+      border-radius: 8px;
+      background: white;
+      font-size: 0.85rem;
+      cursor: pointer;
+      font-weight: 500;
+      color: #888;
+      transition: all 0.2s;
+    }
+
+    .chart-tab.active {
+      background: #4f6ef7;
+      border-color: #4f6ef7;
+      color: white;
+    }
+
+    .chart-panel { display: none; }
+    .chart-panel.active { display: block; }
+
+    .chart-wrap {
+      position: relative;
+      height: 260px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .chart-empty {
+      text-align: center;
+      color: #bbb;
+      font-size: 0.9rem;
+      padding: 60px 0;
+    }
+
+    /* 입력 폼 */
+    .form-card {
+      background: white;
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.07);
+    }
+
+    .form-card h2 { font-size: 1rem; margin-bottom: 16px; color: #555; }
+
+    .form-row { display: flex; gap: 10px; margin-bottom: 12px; }
+
+    .form-row input,
+    .form-row select {
+      flex: 1;
+      padding: 10px 12px;
+      border: 1.5px solid #e0e0e0;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    .form-row input:focus,
+    .form-row select:focus { border-color: #4f6ef7; }
+
+    .type-toggle {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .type-btn {
+      flex: 1;
+      padding: 10px;
+      border: 1.5px solid #e0e0e0;
+      border-radius: 8px;
+      background: white;
+      font-size: 0.9rem;
+      cursor: pointer;
+      font-weight: 500;
+      transition: all 0.2s;
+    }
+
+    .type-btn.income.active  { background: #e8f5e9; border-color: #4caf50; color: #2e7d32; }
+    .type-btn.expense.active { background: #fce4ec; border-color: #e91e63; color: #c2185b; }
+
+    .add-btn {
+      width: 100%;
+      padding: 12px;
+      background: #4f6ef7;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .add-btn:hover { background: #3a5be0; }
+
+    /* 거래 목록 */
+    .list-card {
+      background: white;
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.07);
+    }
+
+    .list-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+
+    .list-header h2 { font-size: 1rem; color: #555; }
+
+    #clearBtn {
+      font-size: 0.8rem;
+      color: #999;
+      background: none;
+      border: none;
+      cursor: pointer;
+      text-decoration: underline;
+    }
+
+    .empty {
+      text-align: center;
+      color: #bbb;
+      padding: 32px 0;
+      font-size: 0.95rem;
+    }
+
+    .tx-item {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 0;
+      border-bottom: 1px solid #f3f3f3;
+    }
+
+    .tx-item:last-child { border-bottom: none; }
+
+    .tx-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.1rem;
+      flex-shrink: 0;
+    }
+
+    .tx-icon.income  { background: #e8f5e9; }
+    .tx-icon.expense { background: #fce4ec; }
+
+    .tx-info { flex: 1; }
+    .tx-info .tx-desc { font-size: 0.95rem; font-weight: 500; }
+    .tx-info .tx-meta { font-size: 0.78rem; color: #aaa; margin-top: 2px; }
+
+    .tx-amount { font-weight: 700; font-size: 1rem; }
+    .tx-amount.income  { color: #4caf50; }
+    .tx-amount.expense { color: #e91e63; }
+
+    .tx-delete {
+      background: none;
+      border: none;
+      color: #ccc;
+      font-size: 1rem;
+      cursor: pointer;
+      padding: 4px;
+      border-radius: 4px;
+      transition: color 0.2s;
+    }
+
+    .tx-delete:hover { color: #e91e63; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>💰 가계부</h1>
+
+    <!-- 잔액 카드 -->
+    <div class="balance-card">
+      <div class="label">현재 잔액</div>
+      <div class="amount" id="balance">₩0</div>
+      <div class="summary">
+        <div class="summary-item">
+          <div class="s-label">💚 총 수입</div>
+          <div class="s-amount" id="totalIncome">₩0</div>
+        </div>
+        <div class="summary-item">
+          <div class="s-label">🔴 총 지출</div>
+          <div class="s-amount" id="totalExpense">₩0</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 차트 카드 -->
+    <div class="chart-card">
+      <div class="chart-tabs">
+        <button class="chart-tab active" onclick="switchChart('donut')">카테고리별 지출</button>
+        <button class="chart-tab" onclick="switchChart('bar')">월별 수입/지출</button>
+      </div>
+
+      <div class="chart-panel active" id="panelDonut">
+        <div class="chart-wrap">
+          <canvas id="donutChart"></canvas>
+          <div class="chart-empty" id="donutEmpty" style="display:none">지출 데이터가 없습니다.</div>
+        </div>
+      </div>
+
+      <div class="chart-panel" id="panelBar">
+        <div class="chart-wrap">
+          <canvas id="barChart"></canvas>
+          <div class="chart-empty" id="barEmpty" style="display:none">거래 데이터가 없습니다.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 입력 폼 -->
+    <div class="form-card">
+      <h2>거래 추가</h2>
+      <div class="type-toggle">
+        <button class="type-btn income active" id="btnIncome" onclick="setType('income')">+ 수입</button>
+        <button class="type-btn expense" id="btnExpense" onclick="setType('expense')">- 지출</button>
+      </div>
+      <div class="form-row">
+        <input type="text" id="descInput" placeholder="내용 (예: 월급, 식비)" />
+      </div>
+      <div class="form-row">
+        <input type="number" id="amountInput" placeholder="금액 (원)" min="0" />
+        <select id="categorySelect">
+          <option value="급여">급여</option>
+          <option value="식비">식비</option>
+          <option value="교통">교통</option>
+          <option value="쇼핑">쇼핑</option>
+          <option value="의료">의료</option>
+          <option value="문화/여가">문화/여가</option>
+          <option value="저축">저축</option>
+          <option value="투자">투자</option>
+          <option value="기타">기타</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <input type="date" id="dateInput" />
+      </div>
+      <button class="add-btn" onclick="addTransaction()">추가하기</button>
+    </div>
+
+    <!-- 거래 목록 -->
+    <div class="list-card">
+      <div class="list-header">
+        <h2>거래 내역</h2>
+        <button id="clearBtn" onclick="clearAll()">전체 삭제</button>
+      </div>
+      <div id="txList"><div class="empty">거래 내역이 없습니다.</div></div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'ggm_transactions';
+    let currentType = 'income';
+    let transactions = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+
+    const CATEGORY_ICONS = {
+      급여: '💼', 식비: '🍜', 교통: '🚌', 쇼핑: '🛍️',
+      의료: '🏥', '문화/여가': '🎬', 저축: '🏦', 투자: '📈', 기타: '📌'
+    };
+
+    const CATEGORY_COLORS = [
+      '#4f6ef7','#f7774f','#4fc9f7','#f7c94f','#a04ff7',
+      '#4ff7a0','#f74f9e','#7af74f','#f7f74f','#4ff7f7'
+    ];
+
+    document.getElementById('dateInput').value = new Date().toISOString().slice(0, 10);
+
+    // 차트 인스턴스
+    let donutChart = null;
+    let barChart   = null;
+    let activeTab  = 'donut';
+
+    function switchChart(tab) {
+      activeTab = tab;
+      document.querySelectorAll('.chart-tab').forEach((el, i) => {
+        el.classList.toggle('active', (i === 0 && tab === 'donut') || (i === 1 && tab === 'bar'));
+      });
+      document.getElementById('panelDonut').classList.toggle('active', tab === 'donut');
+      document.getElementById('panelBar').classList.toggle('active', tab === 'bar');
+      renderCharts();
+    }
+
+    function renderCharts() {
+      renderDonut();
+      renderBar();
+    }
+
+    function renderDonut() {
+      const expenses = transactions.filter(t => t.type === 'expense');
+      const canvas = document.getElementById('donutChart');
+      const empty  = document.getElementById('donutEmpty');
+
+      if (!expenses.length) {
+        canvas.style.display = 'none';
+        empty.style.display  = 'block';
+        if (donutChart) { donutChart.destroy(); donutChart = null; }
+        return;
+      }
+      canvas.style.display = 'block';
+      empty.style.display  = 'none';
+
+      // 카테고리별 합산
+      const map = {};
+      expenses.forEach(t => { map[t.category] = (map[t.category] || 0) + t.amount; });
+      const labels = Object.keys(map);
+      const data   = labels.map(k => map[k]);
+
+      if (donutChart) donutChart.destroy();
+      donutChart = new Chart(canvas, {
+        type: 'doughnut',
+        data: {
+          labels,
+          datasets: [{
+            data,
+            backgroundColor: CATEGORY_COLORS.slice(0, labels.length),
+            borderWidth: 2,
+            borderColor: '#fff'
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'bottom', labels: { font: { size: 12 }, padding: 12 } },
+            tooltip: {
+              callbacks: {
+                label: ctx => ` ${ctx.label}: ₩${ctx.parsed.toLocaleString('ko-KR')}`
+              }
+            }
+          }
+        }
+      });
+    }
+
+    function renderBar() {
+      const canvas = document.getElementById('barChart');
+      const empty  = document.getElementById('barEmpty');
+
+      if (!transactions.length) {
+        canvas.style.display = 'none';
+        empty.style.display  = 'block';
+        if (barChart) { barChart.destroy(); barChart = null; }
+        return;
+      }
+      canvas.style.display = 'block';
+      empty.style.display  = 'none';
+
+      // 최근 6개월 추출
+      const months = [];
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date();
+        d.setDate(1);
+        d.setMonth(d.getMonth() - i);
+        months.push(d.toISOString().slice(0, 7)); // "YYYY-MM"
+      }
+
+      const incomeData  = months.map(m =>
+        transactions.filter(t => t.type === 'income'  && t.date.startsWith(m)).reduce((s,t) => s+t.amount, 0)
+      );
+      const expenseData = months.map(m =>
+        transactions.filter(t => t.type === 'expense' && t.date.startsWith(m)).reduce((s,t) => s+t.amount, 0)
+      );
+
+      const labels = months.map(m => m.slice(5) + '월'); // "06월"
+
+      if (barChart) barChart.destroy();
+      barChart = new Chart(canvas, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: '수입',
+              data: incomeData,
+              backgroundColor: 'rgba(76,175,80,0.75)',
+              borderRadius: 6
+            },
+            {
+              label: '지출',
+              data: expenseData,
+              backgroundColor: 'rgba(233,30,99,0.75)',
+              borderRadius: 6
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'bottom', labels: { font: { size: 12 }, padding: 12 } },
+            tooltip: {
+              callbacks: {
+                label: ctx => ` ${ctx.dataset.label}: ₩${ctx.parsed.y.toLocaleString('ko-KR')}`
+              }
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              ticks: {
+                callback: v => '₩' + (v >= 10000 ? (v/10000).toFixed(0)+'만' : v.toLocaleString())
+              }
+            }
+          }
+        }
+      });
+    }
+
+    function setType(type) {
+      currentType = type;
+      document.getElementById('btnIncome').classList.toggle('active', type === 'income');
+      document.getElementById('btnExpense').classList.toggle('active', type === 'expense');
+    }
+
+    function fmt(n) {
+      return '₩' + Math.abs(n).toLocaleString('ko-KR');
+    }
+
+    function addTransaction() {
+      const desc     = document.getElementById('descInput').value.trim();
+      const amount   = parseFloat(document.getElementById('amountInput').value);
+      const category = document.getElementById('categorySelect').value;
+      const date     = document.getElementById('dateInput').value;
+
+      if (!desc)              { alert('내용을 입력해 주세요.'); return; }
+      if (!amount || amount <= 0) { alert('올바른 금액을 입력해 주세요.'); return; }
+      if (!date)              { alert('날짜를 선택해 주세요.'); return; }
+
+      transactions.unshift({ id: Date.now(), type: currentType, desc, amount, category, date });
+      save();
+      render();
+
+      document.getElementById('descInput').value  = '';
+      document.getElementById('amountInput').value = '';
+    }
+
+    function deleteTransaction(id) {
+      transactions = transactions.filter(t => t.id !== id);
+      save();
+      render();
+    }
+
+    function clearAll() {
+      if (!transactions.length) return;
+      if (confirm('모든 거래 내역을 삭제할까요?')) {
+        transactions = [];
+        save();
+        render();
+      }
+    }
+
+    function save() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(transactions));
+    }
+
+    function render() {
+      const income  = transactions.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+      const expense = transactions.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+
+      document.getElementById('balance').textContent      = fmt(income - expense);
+      document.getElementById('totalIncome').textContent  = fmt(income);
+      document.getElementById('totalExpense').textContent = fmt(expense);
+
+      const list = document.getElementById('txList');
+      if (!transactions.length) {
+        list.innerHTML = '<div class="empty">거래 내역이 없습니다.</div>';
+      } else {
+        list.innerHTML = transactions.map(t => `
+          <div class="tx-item">
+            <div class="tx-icon ${t.type}">${CATEGORY_ICONS[t.category] || '📌'}</div>
+            <div class="tx-info">
+              <div class="tx-desc">${t.desc}</div>
+              <div class="tx-meta">${t.date} · ${t.category}</div>
+            </div>
+            <div class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</div>
+            <button class="tx-delete" onclick="deleteTransaction(${t.id})" title="삭제">✕</button>
+          </div>
+        `).join('');
+      }
+
+      renderCharts();
+    }
+
+    render();
+  </script>
+</body>
+</html>
