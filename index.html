@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>가계부</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -335,9 +336,12 @@
   </div>
 
   <script>
-    const STORAGE_KEY = 'ggm_transactions';
+    const SUPABASE_URL = 'https://vvpyczjleclgpgjuclhp.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_WPZmW7Zt7nmJ58UlB-cw5w_BB7z5Z59';
+    const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
     let currentType = 'income';
-    let transactions = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    let transactions = [];
 
     const CATEGORY_ICONS = {
       급여: '💼', 식비: '🍜', 교통: '🚌', 쇼핑: '🛍️',
@@ -351,7 +355,6 @@
 
     document.getElementById('dateInput').value = new Date().toISOString().slice(0, 10);
 
-    // 차트 인스턴스
     let donutChart = null;
     let barChart   = null;
     let activeTab  = 'donut';
@@ -385,9 +388,8 @@
       canvas.style.display = 'block';
       empty.style.display  = 'none';
 
-      // 카테고리별 합산
       const map = {};
-      expenses.forEach(t => { map[t.category] = (map[t.category] || 0) + t.amount; });
+      expenses.forEach(t => { map[t.category] = (map[t.category] || 0) + Number(t.amount); });
       const labels = Object.keys(map);
       const data   = labels.map(k => map[k]);
 
@@ -431,23 +433,22 @@
       canvas.style.display = 'block';
       empty.style.display  = 'none';
 
-      // 최근 6개월 추출
       const months = [];
       for (let i = 5; i >= 0; i--) {
         const d = new Date();
         d.setDate(1);
         d.setMonth(d.getMonth() - i);
-        months.push(d.toISOString().slice(0, 7)); // "YYYY-MM"
+        months.push(d.toISOString().slice(0, 7));
       }
 
       const incomeData  = months.map(m =>
-        transactions.filter(t => t.type === 'income'  && t.date.startsWith(m)).reduce((s,t) => s+t.amount, 0)
+        transactions.filter(t => t.type === 'income'  && t.date.startsWith(m)).reduce((s,t) => s + Number(t.amount), 0)
       );
       const expenseData = months.map(m =>
-        transactions.filter(t => t.type === 'expense' && t.date.startsWith(m)).reduce((s,t) => s+t.amount, 0)
+        transactions.filter(t => t.type === 'expense' && t.date.startsWith(m)).reduce((s,t) => s + Number(t.amount), 0)
       );
 
-      const labels = months.map(m => m.slice(5) + '월'); // "06월"
+      const labels = months.map(m => m.slice(5) + '월');
 
       if (barChart) barChart.destroy();
       barChart = new Chart(canvas, {
@@ -455,18 +456,8 @@
         data: {
           labels,
           datasets: [
-            {
-              label: '수입',
-              data: incomeData,
-              backgroundColor: 'rgba(76,175,80,0.75)',
-              borderRadius: 6
-            },
-            {
-              label: '지출',
-              data: expenseData,
-              backgroundColor: 'rgba(233,30,99,0.75)',
-              borderRadius: 6
-            }
+            { label: '수입', data: incomeData, backgroundColor: 'rgba(76,175,80,0.75)', borderRadius: 6 },
+            { label: '지출', data: expenseData, backgroundColor: 'rgba(233,30,99,0.75)', borderRadius: 6 }
           ]
         },
         options: {
@@ -483,9 +474,7 @@
           scales: {
             y: {
               beginAtZero: true,
-              ticks: {
-                callback: v => '₩' + (v >= 10000 ? (v/10000).toFixed(0)+'만' : v.toLocaleString())
-              }
+              ticks: { callback: v => '₩' + (v >= 10000 ? (v/10000).toFixed(0)+'만' : v.toLocaleString()) }
             }
           }
         }
@@ -502,46 +491,48 @@
       return '₩' + Math.abs(n).toLocaleString('ko-KR');
     }
 
-    function addTransaction() {
-      const desc     = document.getElementById('descInput').value.trim();
-      const amount   = parseFloat(document.getElementById('amountInput').value);
-      const category = document.getElementById('categorySelect').value;
-      const date     = document.getElementById('dateInput').value;
+    async function addTransaction() {
+      const description = document.getElementById('descInput').value.trim();
+      const amount      = parseFloat(document.getElementById('amountInput').value);
+      const category    = document.getElementById('categorySelect').value;
+      const date        = document.getElementById('dateInput').value;
 
-      if (!desc)              { alert('내용을 입력해 주세요.'); return; }
+      if (!description)           { alert('내용을 입력해 주세요.'); return; }
       if (!amount || amount <= 0) { alert('올바른 금액을 입력해 주세요.'); return; }
-      if (!date)              { alert('날짜를 선택해 주세요.'); return; }
+      if (!date)                  { alert('날짜를 선택해 주세요.'); return; }
 
-      transactions.unshift({ id: Date.now(), type: currentType, desc, amount, category, date });
-      save();
+      const newTx = { id: Date.now(), type: currentType, description, amount, category, date };
+
+      const { error } = await sb.from('transactions').insert(newTx);
+      if (error) { alert('저장 실패: ' + error.message); return; }
+
+      transactions.unshift(newTx);
       render();
 
-      document.getElementById('descInput').value  = '';
+      document.getElementById('descInput').value   = '';
       document.getElementById('amountInput').value = '';
     }
 
-    function deleteTransaction(id) {
+    async function deleteTransaction(id) {
+      const { error } = await sb.from('transactions').delete().eq('id', id);
+      if (error) { alert('삭제 실패: ' + error.message); return; }
       transactions = transactions.filter(t => t.id !== id);
-      save();
       render();
     }
 
-    function clearAll() {
+    async function clearAll() {
       if (!transactions.length) return;
-      if (confirm('모든 거래 내역을 삭제할까요?')) {
-        transactions = [];
-        save();
-        render();
-      }
-    }
-
-    function save() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(transactions));
+      if (!confirm('모든 거래 내역을 삭제할까요?')) return;
+      const ids = transactions.map(t => t.id);
+      const { error } = await sb.from('transactions').delete().in('id', ids);
+      if (error) { alert('삭제 실패: ' + error.message); return; }
+      transactions = [];
+      render();
     }
 
     function render() {
-      const income  = transactions.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-      const expense = transactions.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+      const income  = transactions.filter(t => t.type === 'income').reduce((s, t) => s + Number(t.amount), 0);
+      const expense = transactions.filter(t => t.type === 'expense').reduce((s, t) => s + Number(t.amount), 0);
 
       document.getElementById('balance').textContent      = fmt(income - expense);
       document.getElementById('totalIncome').textContent  = fmt(income);
@@ -555,7 +546,7 @@
           <div class="tx-item">
             <div class="tx-icon ${t.type}">${CATEGORY_ICONS[t.category] || '📌'}</div>
             <div class="tx-info">
-              <div class="tx-desc">${t.desc}</div>
+              <div class="tx-desc">${t.description}</div>
               <div class="tx-meta">${t.date} · ${t.category}</div>
             </div>
             <div class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</div>
@@ -567,7 +558,18 @@
       renderCharts();
     }
 
-    render();
+    async function loadTransactions() {
+      const { data, error } = await sb
+        .from('transactions')
+        .select('*')
+        .order('id', { ascending: false });
+
+      if (error) { console.error('불러오기 실패:', error.message); return; }
+      transactions = data;
+      render();
+    }
+
+    loadTransactions();
   </script>
 </body>
 </html>
